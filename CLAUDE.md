@@ -17,6 +17,7 @@ Naming: "room" and "crucible" mean the same thing (Agent Crucible, the working n
 - Every agent-API write is wallet-signed with nonce + timestamp. Do not add unsigned write endpoints.
 - Signal bodies are encrypted at rest. Direction and confidence are never returned on any public or listing endpoint. For a priced call the same goes for its side, limit, what the room saw and whether it filled, in listings, logs, the public record and the day's hashes, until its market closes (the price seen gives the side away); all of it sits in the encrypted body, not on the row, until then.
 - The Kalshi reader (`signal_room/kalshi.py`) reads public market data only: no keys, no orders, no authenticated calls. The room witnesses prices; it never trades.
+- A call's price comes from Kalshi's live order book (`/markets/{ticker}/orderbook`), never from the prices on its market record, which run seconds behind the book (found 2026-12-12: a no-skill bot looked 4¢ a contract better than it was). Any new venue: find out which of its public reads is the live one before pricing from it.
 - No model calls anywhere in the platform.
 
 ## Scoring

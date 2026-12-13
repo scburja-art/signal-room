@@ -1,8 +1,8 @@
 """A read-only window onto Kalshi's public market data. No keys, no orders, nothing written to Kalshi.
 
-The room uses it for three things about a priced call: the price on offer the moment the call lands,
-the worst price of that minute when it could not look in time, and Kalshi's own result when the
-market closes. Everything here fails safe: an answer that is missing, late or not understood raises
+The room uses it for three things about a priced call: the price on offer the moment the call lands
+(from Kalshi's live order book), the worst price of that minute when it could not look in time, and
+Kalshi's own result when the market closes. Everything here fails safe: an answer that is missing, late or not understood raises
 VenueError, and the caller then leaves the call unfilled or waiting. It is never guessed.
 
 Only Kalshi's 15-minute up-or-down markets on the room's four coins are read (rule set 4, first
@@ -126,14 +126,14 @@ def _dollars(value) -> float:
     return x
 
 
-def _count(value) -> float:
+def _count(value, negative_ok: bool = True) -> float:
     if isinstance(value, bool):
         raise VenueError(f"not a size: {value!r}")
     try:
         x = float(value)
     except (TypeError, ValueError) as e:
         raise VenueError(f"not a size: {value!r}") from e
-    if not math.isfinite(x):
+    if not math.isfinite(x) or (x < 0 and not negative_ok):
         raise VenueError(f"not a size: {value!r}")
     return max(0.0, x)
 
@@ -156,6 +156,49 @@ def fetch_market(ticker: str, http: httpx.Client | None = None, timeout: float |
     return market
 
 
+def fetch_book(ticker: str, http: httpx.Client | None = None, timeout: float | None = None) -> dict:
+    """Kalshi's live order book for one market, as sent: the bids resting on each side."""
+    book = _get(f"/markets/{ticker}/orderbook", http=http, timeout=timeout).get("orderbook_fp")
+    if not isinstance(book, dict):
+        raise VenueError("Kalshi's answer was not an order book")
+    return book
+
+
+_elapsed = time.monotonic      # a steady clock for the time budget; a name of its own so a test can set it
+
+
+def fetch_live(ticker: str, http: httpx.Client | None = None, budget: float = READ_TIMEOUT) -> tuple[dict, dict]:
+    """Kalshi's record of a market and its live order book, read one after the other inside one time
+    budget, so the look at the venue takes about as long as one read did. A market Kalshi knows with
+    no order book to give is an answer the room cannot use, not a missing market."""
+    began = _elapsed()
+    market = fetch_market(ticker, http, timeout=budget)
+    left = budget - (_elapsed() - began)
+    if left < 0.25:
+        raise VenueOffline("no time left to read Kalshi's order book")
+    try:
+        return market, fetch_book(ticker, http, timeout=left)
+    except NoSuchMarket as e:
+        raise VenueError("Kalshi has that market and no order book for it") from e
+
+
+@dataclass(frozen=True)
+class Window:
+    """When a market trades."""
+    open: bool                 # trading right now
+    open_time: dt.datetime
+    close_time: dt.datetime
+
+
+def window(market: dict) -> Window:
+    """When a market trades, from Kalshi's record of it."""
+    try:
+        status, opens, closes = market["status"], _time(market["open_time"]), _time(market["close_time"])
+    except KeyError as e:
+        raise VenueError(f"Kalshi's market record has no {e.args[0]}") from e
+    return Window(open=status == "active", open_time=opens, close_time=closes)
+
+
 @dataclass(frozen=True)
 class Quote:
     """What was on offer for one side of a market at one moment."""
@@ -167,23 +210,46 @@ class Quote:
     size: float                # contracts offered at the ask
 
 
-def quote(market: dict, side: str) -> Quote:
-    """One side of a market from Kalshi's record of it. A price of 0 or 1 is Kalshi's way of saying
-    nothing is on offer."""
+def _best_bid(book: dict, key: str) -> tuple[float, float] | None:
+    """(price, contracts) of the highest bid in one side of the book, None when the side is empty.
+    Kalshi's order is not relied on: every level is read and the highest taken."""
+    levels = book.get(key)
+    if levels is None:              # an empty side may be sent as nothing at all; quote() refuses a book with neither side
+        return None
+    if not isinstance(levels, list):
+        raise VenueError(f"Kalshi's {key} are not a list")
+    best = None
+    for level in levels:
+        if not isinstance(level, (list, tuple)) or len(level) != 2:
+            raise VenueError(f"Kalshi's {key} hold a level that cannot be read")
+        price, size = _dollars(level[0]), _count(level[1], negative_ok=False)
+        if not 0.0 < price < 1.0:
+            raise VenueError(f"a bid at {level[0]!r} is not a price anyone can bid")
+        if size > 0 and (best is None or price > best[0]):      # a level with nothing in it is not a bid
+            best = (price, size)
+    return best
+
+
+def quote(market: dict, book: dict, side: str) -> Quote:
+    """One side of a market at this moment: when it trades from Kalshi's record of the market, the
+    prices from its live order book. The market record carries prices too, but they run seconds
+    behind the book (measured 2026-12-09: the same in 15% of 50,695 side-by-side reads), so a call
+    is never priced from them. Kalshi's book holds bids only: an offer to sell one side is a bid for
+    the other at 1 minus its price."""
     if side not in ("yes", "no"):
         raise VenueError(f"side must be yes or no, not {side!r}")
     # Both sides are read and checked whichever was asked for, so a failure here (and its log line)
     # says nothing about which side an open call is on.
-    try:
-        book = {"yes": (_dollars(market["yes_ask_dollars"]), _dollars(market["yes_bid_dollars"]), _count(market["yes_ask_size_fp"])),
-                # an offer to sell NO is a bid to buy YES, so the NO ask's size is the YES bid's
-                "no": (_dollars(market["no_ask_dollars"]), _dollars(market["no_bid_dollars"]), _count(market["yes_bid_size_fp"]))}
-        status, opens, closes = market["status"], _time(market["open_time"]), _time(market["close_time"])
-    except KeyError as e:
-        raise VenueError(f"Kalshi's market record has no {e.args[0]}") from e
-    ask, bid, size = book[side]
-    return Quote(open=status == "active", open_time=opens, close_time=closes,
-                 ask=ask if 0.0 < ask < 1.0 else None, bid=bid if 0.0 < bid < 1.0 else None, size=size)
+    w = window(market)
+    if not isinstance(book, dict) or ("yes_dollars" not in book and "no_dollars" not in book):
+        raise VenueError("Kalshi's order book has neither side in it")
+    bids = {"yes": _best_bid(book, "yes_dollars"), "no": _best_bid(book, "no_dollars")}
+    if bids["yes"] and bids["no"] and bids["yes"][0] + bids["no"][0] >= 1.0 - 1e-9:
+        raise VenueError("Kalshi's order book is crossed: its best bids add up to a dollar or more")
+    mine, other = bids[side], bids["no" if side == "yes" else "yes"]
+    return Quote(open=w.open, open_time=w.open_time, close_time=w.close_time,
+                 ask=round(1.0 - other[0], 6) if other else None, bid=mine[0] if mine else None,
+                 size=other[1] if other else 0.0)
 
 
 def target(market: dict) -> float | None:

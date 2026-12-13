@@ -30,7 +30,11 @@ class FakeKalshi:
         self.markets: dict[str, dict] = {}
         self.candles: dict[str, list[dict]] = {}
         self.series: dict[str, dict] = {}
+        self.books: dict[str, dict] = {}   # live order books that differ from the market record (see book())
         self.down = False          # True: every request fails, like a dropped connection
+        self.book_busy = False     # True: the order book alone answers 503, the rest still works
+        self.book_missing = False  # True: the order book alone answers 404
+        self.on_book = None        # called as the order book is read, e.g. to move a test's clock on
         self.calls: list[str] = []
 
     def add_market(self, ticker: str, open_time: dt.datetime, yes_bid: float = 0.50, yes_ask: float = 0.51,
@@ -51,7 +55,24 @@ class FakeKalshi:
                                      "no_bid_dollars": d(1 - yes_ask), "no_ask_dollars": d(1 - yes_bid),
                                      "yes_bid_size_fp": f"{size:.2f}", "yes_ask_size_fp": f"{size:.2f}"})
 
+    def book(self, ticker: str, yes_bids: list, no_bids: list) -> None:
+        """Set the live order book apart from the market record, as [(price, contracts), ...] bids per
+        side. Until this is called the book says what the record says; after it, the record is stale."""
+        self.books[ticker] = {"yes_dollars": [[d(p), f"{q:.2f}"] for p, q in yes_bids],
+                              "no_dollars": [[d(p), f"{q:.2f}"] for p, q in no_bids]}
+
+    def _book(self, ticker: str) -> dict:
+        if ticker in self.books:
+            return self.books[ticker]
+        m, out = self.markets[ticker], {"yes_dollars": [], "no_dollars": []}
+        if 0.0 < float(m["yes_bid_dollars"]) < 1.0:
+            out["yes_dollars"].append([m["yes_bid_dollars"], m["yes_bid_size_fp"]])
+        if 0.0 < float(m["no_bid_dollars"]) < 1.0:        # an offer to sell YES is a bid for NO
+            out["no_dollars"].append([m["no_bid_dollars"], m["yes_ask_size_fp"]])
+        return out
+
     def settle(self, ticker: str, result: str) -> None:
+        self.books.pop(ticker, None)
         self.markets[ticker].update({"status": "finalized", "result": result, "yes_bid_dollars": "0.0000",
                                      "yes_ask_dollars": "1.0000", "no_bid_dollars": "0.0000", "no_ask_dollars": "1.0000",
                                      "yes_bid_size_fp": "0.00", "yes_ask_size_fp": "0.00"})
@@ -80,6 +101,15 @@ class FakeKalshi:
         if len(parts) == 2 and parts[0] == "markets":
             m = self.markets.get(parts[1])
             return httpx.Response(200, json={"market": m}) if m else httpx.Response(404, json={"error": "not found"})
+        if len(parts) == 3 and parts[0] == "markets" and parts[2] == "orderbook":
+            if self.on_book:
+                self.on_book()
+            if self.book_busy:
+                return httpx.Response(503, text="busy")
+            if self.book_missing:
+                return httpx.Response(404, json={"error": "not found"})
+            return (httpx.Response(200, json={"orderbook_fp": self._book(parts[1])}) if parts[1] in self.markets
+                    else httpx.Response(404, json={"error": "not found"}))
         if len(parts) == 2 and parts[0] == "series":
             s = self.series.get(parts[1])
             return httpx.Response(200, json={"series": s}) if s else httpx.Response(404, json={})

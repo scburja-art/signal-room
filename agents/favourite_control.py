@@ -38,10 +38,10 @@ TOO_LATE = 150      # past this point in a window the slot is missed, not run la
 SLACK = 0.02        # it will pay up to 2c over the price it just read, like a small market order would
 
 
-def pick(market: dict) -> tuple[str, float] | None:
-    """(side, price) of the favourite: the side that costs more. None when either side has nothing on
-    offer or the two cost the same."""
-    yes, no = kalshi.quote(market, "yes"), kalshi.quote(market, "no")
+def pick(market: dict, book: dict) -> tuple[str, float] | None:
+    """(side, price) of the favourite: the side that costs more on Kalshi's live order book, which is
+    where the room will price the call. None when either side has nothing on offer or the two cost the same."""
+    yes, no = kalshi.quote(market, book, "yes"), kalshi.quote(market, book, "no")
     if yes.ask is None or no.ask is None or yes.ask == no.ask:
         return None
     return ("yes", yes.ask) if yes.ask > no.ask else ("no", no.ask)
@@ -70,7 +70,7 @@ def run_slot(client: SignalRoomClient, w: int, http=None, now: float | None = No
         at = dt.datetime.fromtimestamp(t, dt.timezone.utc).replace(tzinfo=None)
         try:
             market = kalshi.open_market(series, at, http)
-            choice = pick(market) if market else None
+            choice = pick(market, kalshi.fetch_book(str(market.get("ticker")), http)) if market else None
         except kalshi.VenueError as e:
             log.warning("%s: could not read Kalshi (%s); no %s call this window", pair, e, pair)
             continue

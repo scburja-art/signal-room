@@ -43,12 +43,16 @@ def sealed(row):
 
 # ---------- the favourite control ----------
 
-def test_pick_takes_the_side_that_costs_more():
-    live = fixture("markets_open_2026-11-11.json")["markets"][0]      # YES offered at 51c, NO at 50c
-    assert fav.pick(live) == ("yes", 0.51)
-    assert fav.pick({**live, "yes_ask_dollars": "0.2900", "no_ask_dollars": "0.7200"}) == ("no", 0.72)
-    assert fav.pick({**live, "yes_ask_dollars": "0.5000", "no_ask_dollars": "0.5000"}) is None     # no favourite
-    assert fav.pick({**live, "yes_ask_dollars": "1.0000"}) is None                                 # nothing on offer
+def test_pick_takes_the_side_that_costs_more_on_the_live_book():
+    live = fixture("market_open_2026-12-13.json")["market"]
+    book = fixture("orderbook_2026-12-13.json")["orderbook_fp"]       # YES offered at 44c, NO at 57c
+    assert fav.pick(live, book) == ("no", 0.57)
+    bids = lambda yes, no: {"yes_dollars": [[yes, "50.00"]] if yes else [], "no_dollars": [[no, "50.00"]] if no else []}
+    assert fav.pick(live, bids("0.7000", "0.2800")) == ("yes", 0.72)   # YES costs 100 - 28, NO costs 100 - 70
+    assert fav.pick(live, bids("0.4900", "0.4900")) is None            # both cost 51c: no favourite
+    assert fav.pick(live, bids("0.7000", None)) is None                # nobody selling YES: nothing on offer
+    # The market record's own prices (45c and 56c here) are not what it goes by.
+    assert fav.pick({**live, "yes_ask_dollars": "0.9000", "no_ask_dollars": "0.1100"}, book) == ("no", 0.57)
 
 
 def test_each_window_runs_once_and_never_late():

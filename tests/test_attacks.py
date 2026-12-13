@@ -111,8 +111,14 @@ def test_an_owner_running_wallets_one_after_another_is_held_to_the_line():
 
 
 def test_what_is_known_to_be_open_is_on_the_page():
-    assert [name for name, _ in attacks.OPEN] == ["The stale price"]
-    assert "**The stale price.**" in attacks.page() and "Nothing known today" not in attacks.page()
+    # It is shown working in tests/test_priced.py ("the painted quote"); that test flips when it is fixed.
+    assert [name for name, _ in attacks.OPEN] == ["The painted quote"]
+    assert "**The painted quote.**" in attacks.page() and "Nothing known today" not in attacks.page()
+
+
+def test_the_stale_price_is_on_the_page_as_blocked():
+    # The block itself is tested where calls are priced: tests/test_priced.py, "the stale price".
+    assert "**The stale price: blocked for every call the room reads live.**" in attacks.page()
 
 
 def aged(factory, agent_id, days):

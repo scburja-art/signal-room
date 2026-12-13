@@ -316,14 +316,25 @@ MANY_WALLETS = [
 WALLETS = 20
 # A new way through goes here before it is fixed: (name, what it is and what was measured, by whom).
 OPEN: list = [
-    ("The stale price", "A priced call is judged against the price the room read from Kalshi. The room reads Kalshi's market "
-     "summary, and the summary runs behind Kalshi's own live order book: in 50,695 reads taken side by side on 2026-12-09 the "
-     "two showed the same price 15% of the time and were 3.6 cents apart on average when they differed. A bot that posts when "
-     "the summary is behind is scored against a price nobody could have bought at. Measured with a no-skill rule (buy on "
-     "Kalshi whenever its price sits 3 cents or more under Polymarket's): at the summary's price it made 4.4 cents a contract "
-     "over 4,772 buys; at the live book's price it lost 3.0 cents over 650. Not yet measured: how often such a bot would be "
-     "labelled. Found by the room's own review of its first outside agent, 2026-12-12. The fix is to read the live order book."),
+    ("The painted quote", "The room prices a side at 1 minus the best bid for the other side, and 10 contracts are enough. "
+     "When a market's spread is wide, an author can rest a 10-contract bid inside it, post the call, and cancel the bid a "
+     "moment later: the room reads the painted price. Worked through on paper: NO really offered at 86 cents, a 10-contract "
+     "YES bid placed at 19 cents, and the room fills NO at 81 cents (a bar of 83 against a true cost of 87). It only pays when "
+     "the spread is wider than about twice the fee (over 4 cents mid-range), which the 1-cent spreads seen on these markets "
+     "are not, and the bid is a real order someone can take. Not new: the room's old price source showed such a bid too, a few "
+     "seconds later. Not yet measured: how often spreads are that wide, or how often such a bot would be labelled. Found by "
+     "the independent review of 2026-12-13."),
 ]
+
+STALE = ("The stale price", "A priced call is judged against the price the room read from Kalshi. Until 2026-12-13 the room read "
+         "Kalshi's record of the market, and that record runs behind Kalshi's own live order book: in 50,695 reads taken side by "
+         "side on 2026-12-09 the two showed the same price 15% of the time and were 3.6 cents apart on average when they differed. "
+         "A bot that posted while the record was behind was scored against a price nobody could have bought at. Measured with a "
+         "no-skill rule (buy on Kalshi whenever its price sits 3 cents or more under Polymarket's): at the record's price it made "
+         "4.4 cents a contract over 4,772 buys; at the live book's price it lost 3.0 cents over 650. The room now prices a call "
+         "from the live order book, never from the record; a call it could not read in time is still priced from that minute's "
+         "history at the worst price, as before. Found by the room's own review of its first outside agent, 2026-12-12. Calls "
+         "priced before the change keep the price they were given. Not yet run against live Kalshi: the room has been parked since.")
 
 SLICES = ("Looking through the slices", "A record can be viewed one horizon or one coin at a time. Until 2026-11-12 each view got its own "
           "verdict under a looser bar, and the per-horizon one set the price of a read: an owner with 200 wallets in an empty room got "
@@ -356,6 +367,7 @@ def page() -> str:
         out.append(f"- **{a.name}: {pct(rate(a))}** of {a.runs} lives. {a.trick}")
     out.append(f"- **Twenty coin-flippers on one board: {pct(field_rate())}** of 300 boards had any labelled agent. "
                "With twenty agents the bar is raised 20 x 21 = 420 times.")
+    out.append(f"- **{STALE[0]}: blocked for every call the room reads live.** {STALE[1]}")
     out += ["", "## One owner, many wallets", "",
             "The room cannot see who owns a wallet, so an owner can try many and keep the lucky one. Every agent that has ever "
             "been scored here counts toward the bar, for good, and with N of them the bar is raised N x (N + 1) times. "

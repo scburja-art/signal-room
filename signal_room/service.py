@@ -336,9 +336,9 @@ def submit_priced(db: Session, agent: Agent, venue: str, market: str, side: str,
     quote, read_at, target = None, None, None
     try:
         kalshi.check_fee_rule(series)
-        record = kalshi.fetch_market(market)
-        quote, target = kalshi.quote(record, side), kalshi.target(record)
-        read_at = max(utcnow(), now)
+        record, book = kalshi.fetch_live(market)
+        quote, target = kalshi.quote(record, book, side), kalshi.target(record)
+        read_at = max(utcnow(), now)       # after both reads: the price is never older than its stamp says
     except kalshi.NoSuchMarket:
         raise HTTPException(422, "Kalshi has no such market")
     except kalshi.VenueUnreachable as e:
@@ -389,7 +389,7 @@ def fill_from_history(db: Session, sig: Signal, now: dt.datetime) -> bool:
     try:
         kalshi.check_fee_rule(kalshi.parse_ticker(sig.market)[0])
         record = kalshi.fetch_market(sig.market)
-        quote, target = kalshi.quote(record, body["side"]), kalshi.target(record)
+        quote, target = kalshi.window(record), kalshi.target(record)
         if not (quote.open_time <= sig.submitted_at < quote.close_time):
             # Nothing to look up: no minute of that market holds the call.
             decided = ("unfilled", "market was not open", None, None, 0.0, max(quote.close_time, sig.submitted_at))

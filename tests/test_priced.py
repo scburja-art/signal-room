@@ -351,7 +351,7 @@ def test_a_changed_fee_rule_refuses_calls_instead_of_parking_them(client, sessio
 
 def test_a_missing_field_refuses_the_call_and_the_log_does_not_name_a_side(client, session_factory, venue, clock, caplog):
     no_at_85(venue)
-    del venue.markets[XRP]["yes_bid_size_fp"]                          # only the NO side reads this field
+    venue.books[XRP] = {"yes_dollars": [["0.1500", "5000.00"]], "no_dollars": [["0.8400"]]}   # a NO bid with no size
     a = Agent(client, "bot")
     with caplog.at_level("INFO"):
         assert call(a, side="yes", limit=0.20, confidence=0.25).status_code == 503
@@ -672,3 +672,75 @@ def test_migration_from_the_live_table_as_it_stood_on_2026_11_11(tmp_path):
     rec = service.agent_record(s, "a", None, "all")
     assert rec["n"] == 1 and rec["priced"] == 0 and rec["bar"] == 0.5 and rec["profit_per_contract"] is None
     s.close()
+
+
+# ---------- the stale price (found 2026-12-12): a call is priced from the live book, never the market record ----------
+
+def test_a_call_is_priced_from_the_live_book_not_the_stale_market_record(client, session_factory, venue, clock):
+    no_at_85(venue)                                    # Kalshi's record of the market: NO offered at 85c
+    # The live book has moved on: YES is bid at 11c, so NO really costs 89c. The record has not caught up.
+    venue.book(XRP, yes_bids=[(0.11, 5000.0)], no_bids=[(0.88, 5000.0)])
+    a = Agent(client, "bot")
+    # The cheat: buy NO "at 85c", a price nobody could get any more. It is not filled, so never scored.
+    stale = call(a, limit=0.85).json()
+    assert stale["fill"] == "unfilled" and stale["fill_reason"] == "price above the limit" and stale["cost"] is None
+    sig = row(session_factory, stale["signal_id"])
+    assert seen(sig)["ask"] == 0.89                    # what the room saw was the book's price
+
+
+def test_a_fill_is_at_the_live_books_price_and_size(client, session_factory, venue, clock):
+    no_at_85(venue)
+    venue.book(XRP, yes_bids=[(0.05, 900.0), (0.11, 40.0)], no_bids=[(0.88, 25.0), (0.50, 900.0)])
+    a = Agent(client, "bot")
+    out = call(a, limit=0.90).json()
+    # NO costs 100 - 11 = 89c, plus a 1c fee (7% x 0.89 x 0.11 = 0.69c, rounded up): the bar is 90c.
+    assert out["fill"] == "filled" and out["cost"] == 0.90
+    close_market(venue, clock, session_factory, "no")
+    sig = row(session_factory, out["signal_id"])
+    assert (sig.fill_ask, sig.fill_bid, sig.fill_size, sig.bar) == (0.89, 0.88, 40.0, 0.90)
+    assert sig.result == "right"
+
+
+def test_a_book_the_room_cannot_read_refuses_the_call_and_one_it_cannot_reach_makes_it_wait(client, session_factory, venue, clock):
+    no_at_85(venue)
+    venue.books[XRP] = {"yes_dollars": [["0.6000", "10.00"]], "no_dollars": [["0.6000", "10.00"]]}    # crossed: makes no sense
+    a = Agent(client, "bot")
+    assert call(a).status_code == 503
+    s = session_factory()
+    assert s.query(Signal).count() == 0                # nothing was recorded
+    s.close()
+    # A book that does not answer is different: the call is taken and waits for that minute's history,
+    # and is never priced from the market record that did answer.
+    venue.books.pop(XRP)
+    venue.book_missing = True                          # the market is there, its book is not: also refused
+    assert call(a).status_code == 503
+    venue.book_missing, venue.book_busy = False, True
+    out = call(a).json()
+    assert out["fill"] == "waiting" and out["cost"] is None
+    sig = row(session_factory, out["signal_id"])
+    assert sig.fill is None and sig.fill_source is None
+
+
+def test_the_price_is_stamped_after_the_book_is_read(client, session_factory, venue, clock):
+    no_at_85(venue)
+    venue.on_book = lambda: clock.to(seconds=97)       # the book answers 7 seconds after the call landed
+    a = Agent(client, "bot")
+    out = call(a).json()
+    assert out["fill"] == "filled"
+    close_market(venue, clock, session_factory, "no")
+    sig = row(session_factory, out["signal_id"])
+    assert sig.submitted_at == T0 + dt.timedelta(seconds=90) and sig.fill_at == T0 + dt.timedelta(seconds=97)
+
+
+# ---------- open: the painted quote (independent review, 2026-12-13). Listed in ATTACKS.md; not yet blocked. ----------
+
+def test_open_the_painted_quote_still_moves_the_price_the_room_reads(client, session_factory, venue, clock):
+    """When this is fixed, this test must change: the call below should go unfilled or be priced at 86c."""
+    no_at_85(venue)
+    # A wide market: YES bid 14c, NO bid 80c, so NO is really offered at 86c (a bar of 87c with the fee).
+    venue.book(XRP, yes_bids=[(0.14, 500.0)], no_bids=[(0.80, 500.0)])
+    # The author rests 10 contracts bidding 19c for YES, inside the spread, and posts.
+    venue.book(XRP, yes_bids=[(0.14, 500.0), (0.19, 10.0)], no_bids=[(0.80, 500.0)])
+    a = Agent(client, "bot")
+    out = call(a, limit=0.82, confidence=0.9).json()
+    assert out["fill"] == "filled" and out["cost"] == 0.83         # 81c + 2c fee (7% x 0.81 x 0.19 = 1.08c, rounded up)
