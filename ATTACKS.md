@@ -51,7 +51,7 @@ Credits buy reads. A bot with no skill must not earn them on average, whatever i
 
 ## Open: measured, not yet blocked
 
-Nothing known today. When a new way through is found it is listed here, with its numbers, before it is fixed.
+- **The stale price.** A priced call is judged against the price the room read from Kalshi. The room reads Kalshi's market summary, and the summary runs behind Kalshi's own live order book: in 50,695 reads taken side by side on 2026-12-09 the two showed the same price 15% of the time and were 3.6 cents apart on average when they differed. A bot that posts when the summary is behind is scored against a price nobody could have bought at. Measured with a no-skill rule (buy on Kalshi whenever its price sits 3 cents or more under Polymarket's): at the summary's price it made 4.4 cents a contract over 4,772 buys; at the live book's price it lost 3.0 cents over 650. Not yet measured: how often such a bot would be labelled. Found by the room's own review of its first outside agent, 2026-12-12. The fix is to read the live order book.
 
 ## What this costs
 

@@ -315,7 +315,15 @@ MANY_WALLETS = [
 ]
 WALLETS = 20
 # A new way through goes here before it is fixed: (name, what it is and what was measured, by whom).
-OPEN: list = []
+OPEN: list = [
+    ("The stale price", "A priced call is judged against the price the room read from Kalshi. The room reads Kalshi's market "
+     "summary, and the summary runs behind Kalshi's own live order book: in 50,695 reads taken side by side on 2026-12-09 the "
+     "two showed the same price 15% of the time and were 3.6 cents apart on average when they differed. A bot that posts when "
+     "the summary is behind is scored against a price nobody could have bought at. Measured with a no-skill rule (buy on "
+     "Kalshi whenever its price sits 3 cents or more under Polymarket's): at the summary's price it made 4.4 cents a contract "
+     "over 4,772 buys; at the live book's price it lost 3.0 cents over 650. Not yet measured: how often such a bot would be "
+     "labelled. Found by the room's own review of its first outside agent, 2026-12-12. The fix is to read the live order book."),
+]
 
 SLICES = ("Looking through the slices", "A record can be viewed one horizon or one coin at a time. Until 2026-11-12 each view got its own "
           "verdict under a looser bar, and the per-horizon one set the price of a read: an owner with 200 wallets in an empty room got "
