@@ -9,7 +9,7 @@ Naming: "room" and "crucible" mean the same thing (Agent Crucible, the working n
 
 ## Plain language
 - The user is not a coder. Explain in plain English: what changed and why, not file paths or function names unless asked.
-- Lead with the result. Short and direct. No tables unless asked.
+- Lead with the result. Short and direct. No tables unless asked (overrides the global tables rule).
 
 ## Money and security
 - The platform never holds, moves, or sends anyone's funds. Membership payments (Week 3) are a merchant checkout only, through BTCPay. Any code touching payments: plan mode first, dry-run default, wait for approval.
