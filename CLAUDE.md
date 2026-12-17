@@ -43,8 +43,8 @@ Naming: "room" and "crucible" mean the same thing (Agent Crucible, the working n
 - Closing a call and paying its credits happens under one lock after re-reading the row; two threads reached the same call and both paid (review finding 2026-11-11).
 - A scoring or protocol change gets an independent review by an agent that has not seen the build, before go-live. The first one for rule set 4 found a certifiable coin-flipper.
 - Run the whole test suite and see it pass before every push, to any branch, checkpoints included. GitHub checks every push and emails the user each failure (three failed runs on 2026-11-11 and 12 were pushes made before the full run).
-- When corrected, add a rule here so the mistake does not recur. Keep this file short.
+- When corrected, propose a rule for this file and wait for the user's OK before adding it. Keep this file short.
 
 ## Commits
-- Commits made by Claude are authored and signed as `Claude <noreply@anthropic.com>` so GitHub shows them Verified (the user's choice, 2026-11-11: the badge over his own name). No `Co-Authored-By:` lines or other attribution text in the message.
+- Commits made by Claude are authored and signed as `Claude <noreply@anthropic.com>` so GitHub shows them Verified (the user's choice, 2026-11-11: the badge over his own name). No `Co-Authored-By:` lines or other attribution text in the message. (Overrides the global no-attribution rule, the user's choice 2026-11-11.)
 - Match existing patterns. Simplify after implementing; remove dead code.
